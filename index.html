@@ -434,6 +434,22 @@ body.cal-open { overflow: hidden; }
   .ied-prev { position: sticky; top: 0; z-index: 5; max-height: 46vh; order: -1; }
   .ied-row { grid-template-columns: 1fr 120px 44px; }
 }
+.ied-wrap { min-width: 0; }
+.ied-ruler { position: relative; height: 40px; margin: 0 0 6px; user-select: none; touch-action: none; }
+.ied-rc { position: absolute; top: 0; height: 100%; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 2px;
+  background: var(--surface-2, #EEE5DB); border: 1px solid var(--border-strong, #C9BBAB); border-radius: 6px; padding: 0 2px; overflow: hidden; }
+.ied-name { flex: 1; text-align: center; font-weight: 700; font-size: 13px; cursor: grab; padding: 8px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ied-mv { border: 0; background: transparent; cursor: pointer; font-size: 11px; line-height: 1; padding: 6px 3px; color: var(--text-2); border-radius: 4px; }
+.ied-mv:hover:not(:disabled) { background: rgba(96,75,61,.15); }
+.ied-mv:disabled { opacity: .25; cursor: default; }
+.ied-h { position: absolute; right: -5px; top: 0; width: 12px; height: 100%; cursor: col-resize; z-index: 2; }
+.ied-h::after { content: ""; position: absolute; left: 4px; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--accent, #604B3D); opacity: .55; }
+.ied-h:hover::after, .ied-h:focus-visible::after { opacity: 1; }
+.ied-rc { overflow: visible; }
+.ied-crow { display: grid; grid-template-columns: 1fr 40px 40px 84px 20px; gap: 6px; align-items: center; margin: 6px 0; }
+.ied-crow .input { min-height: 36px; padding: 0 8px; }
+.ied-rc { container-type: inline-size; }
+@container (max-width: 120px) { .ied-mv { display: none; } .ied-name { font-size: 12px; padding: 8px 0; } }
 
 
 .demo-bar{background:#302820;color:#F7F2EC;font-size:14px;line-height:1.35;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:center;text-align:center}
@@ -850,12 +866,13 @@ body.cal-open { overflow: hidden; }
   // Limits below mirror app/image_style.py (the server re-checks them).
   const DEFAULT_STYLE = {
     bg: "#F7F2EC", card: "#FFFDF9", soft: "#EEE5DB", ink: "#302820", brown: "#604B3D", mut: "#75695F", line: "#DED3C8", weekend: "#F8ECE9", today: "#FBF0D9", red: "#965F61", headText: "#FFFFFF",
-    font: "sans", headFont: "serif", width: 960, roleW: 96, evW: 240,
+    font: "sans", headFont: "serif", width: 960, dayW: 66, timeW: 56, evW: 240, roleW: 96, castW: 462, cols: ["day", "time", "ev", "role", "cast"],
     sizeTitle: 30, sizeDate: 17, sizeEvent: 15, sizeSub: 12.5, sizeCast: 14, sizeRole: 12, sizeTime: 15, radius: 12, roleWeight: 800, roleUpper: true,
     stripe: true, showEmpty: true, showNotes: true, showStats: true, showEnd: true, showFooter: true, showStamp: true,
     label: "РОЗКЛАД РОБОТИ", footer: "Кольорова смужка — тип події. Скасовані події закреслено.",
   };
-  const LIMITS = { width: [720, 1400], roleW: [60, 180], evW: [150, 420], sizeTitle: [20, 48], sizeDate: [12, 26], sizeEvent: [11, 24], sizeSub: [10, 20], sizeCast: [10, 22], sizeRole: [9, 20], sizeTime: [11, 24], radius: [0, 24], roleWeight: [400, 900] };
+  const COLKEYS = ["day", "time", "ev", "role", "cast"], WKEY = { day: "dayW", time: "timeW", ev: "evW", role: "roleW", cast: "castW" };
+  const LIMITS = { width: [400, 2000], dayW: [40, 200], timeW: [40, 200], evW: [100, 600], roleW: [50, 300], castW: [100, 900], sizeTitle: [20, 48], sizeDate: [12, 26], sizeEvent: [11, 24], sizeSub: [10, 20], sizeCast: [10, 22], sizeRole: [9, 20], sizeTime: [11, 24], radius: [0, 24], roleWeight: [400, 900] };
   const FONTS = {
     sans: '"Source Sans 3", system-ui, "Segoe UI", sans-serif', serif: '"Bitter", Georgia, serif',
     system: 'system-ui, "Segoe UI", Arial, sans-serif', georgia: 'Georgia, "Times New Roman", serif',
@@ -876,6 +893,7 @@ body.cal-open { overflow: hidden; }
       const d = DEFAULT_STYLE[k], v = raw[k];
       if (typeof d === "boolean") { if (typeof v === "boolean") o[k] = v; }
       else if (typeof d === "number") { const n = +v; if (isFinite(n) && v !== "" && v !== null) { const [lo, hi] = LIMITS[k]; const c = Math.min(hi, Math.max(lo, n)); o[k] = Number.isInteger(d) && !/^size/.test(k) ? Math.round(c) : Math.round(c * 2) / 2; } }
+      else if (k === "cols") { if (Array.isArray(v) && v.length === 5 && COLKEYS.every((c) => v.includes(c))) o.cols = v.slice(); }
       else if (k === "font" || k === "headFont") { if (FONTS[v]) o[k] = v; }
       else if (/^(label|footer)$/.test(k)) { if (typeof v === "string") o[k] = v.replace(/\s+/g, " ").trim().slice(0, k === "label" ? 60 : 200); }
       else if (typeof v === "string" && HEXRE.test(v)) o[k] = v.toUpperCase();
@@ -890,12 +908,13 @@ body.cal-open { overflow: hidden; }
     return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join("");
   }
   function useStyle(s) {
-    ST = Object.assign({}, DEFAULT_STYLE, sanitize(s));
-    const dayW = Math.max(66, Math.round(ST.sizeDate * 3.2 + 14)), timeW = Math.max(56, Math.round(ST.sizeTime * 2.9 + 14));
-    const roleW = ST.roleW, evW = ST.evW;
-    const castMin = roleW + 150; // names need room
-    const W = Math.max(ST.width, 2 * 20 + dayW + timeW + evW + castMin);
-    D = { W, PAD: 20, roleW, dayW, timeW, evW, castW: W - 40 - dayW - timeW - evW,
+    const san = sanitize(s);
+    ST = Object.assign({}, DEFAULT_STYLE, san);
+    const w = { day: ST.dayW, time: ST.timeW, ev: ST.evW, role: ST.roleW, cast: ST.castW };
+    if (!("castW" in san) && san.width) w.cast = Math.max(LIMITS.castW[0], san.width - 40 - (w.day + w.time + w.ev + w.role)); // styles saved before columns became free
+    let x = 20; const pos = {};
+    ST.cols.forEach((k) => { pos[k] = { x, w: w[k] }; x += w[k]; });
+    D = { W: x + 20, PAD: 20, w, pos, cols: ST.cols, evW: w.ev, roleW: w.role, castW: w.cast,
       dayCell: ST.soft, weekendCell: mix(ST.weekend, ST.red, 0.14), todayCell: mix(ST.today, "#B98A3E", 0.3),
       sep: mix(ST.line, ST.ink, 0.15), empty: mix(ST.mut, ST.card, 0.35), roleBg: mix(ST.card, ST.brown, 0.07) };
   }
@@ -933,21 +952,21 @@ body.cal-open { overflow: hidden; }
     // cast column: roles in their own sub-column (bold, dark), names next to them
     const by = new Map();
     for (const a of ev.assignments) { if (!by.has(a.group_id)) by.set(a.group_id, []); if (!by.get(a.group_id).includes(a.name)) by.get(a.group_id).push(a.name); }
-    const order = cats.map((k) => k.id), nameW = D.castW - D.roleW - 12, cLh = Math.round(ST.sizeCast * 1.21), cf = F(400, ST.sizeCast);
+    const order = cats.map((k) => k.id), nameW = D.castW - 16, cLh = Math.round(ST.sizeCast * 1.21), cf = F(400, ST.sizeCast);
     let cy = 9;
     const groups = [...by.keys()].sort((a, b) => order.indexOf(a) - order.indexOf(b));
     groups.forEach((gid) => {
       const nm = S.groupLabel(cats.find((k) => k.id === gid)), lab = ABBR[nm] || nm;
-      ops.push({ t: ST.roleUpper ? lab.toUpperCase() : lab, x: 0, y: cy + Math.round(cLh * 0.76), font: F(ST.roleWeight, ST.sizeRole), col: ST.brown, col_: "cast" });
+      ops.push({ t: ST.roleUpper ? lab.toUpperCase() : lab, x: 0, y: cy + Math.round(cLh * 0.76), font: F(ST.roleWeight, ST.sizeRole), col: ST.brown, col_: "role" });
       const nl = wrap(c, by.get(gid).join(", "), cf, nameW);
-      nl.forEach((l, i) => ops.push({ t: l, x: D.roleW, y: cy + Math.round(cLh * 0.76) + i * cLh, font: cf, col: cx ? ST.mut : ST.ink, col_: "cast" }));
+      nl.forEach((l, i) => ops.push({ t: l, x: 0, y: cy + Math.round(cLh * 0.76) + i * cLh, font: cf, col: cx ? ST.mut : ST.ink, col_: "cast" }));
       cy += nl.length * cLh + 3;
     });
-    if (!groups.length) { ops.push({ t: "Склад не вказано", x: D.roleW, y: cy + 13, font: F(400, Math.max(10, ST.sizeCast - 1)), col: ST.mut, col_: "cast" }); cy += 20; }
+    if (!groups.length) { ops.push({ t: "Склад не вказано", x: 0, y: cy + 13, font: F(400, Math.max(10, ST.sizeCast - 1)), col: ST.mut, col_: "cast" }); cy += 20; }
     cy += 5;
     if (ST.showNotes && ev.public_notes) {
-      const nSz = Math.max(10, ST.sizeCast - 2), nLh = Math.round(nSz * 1.25), nf = "italic " + F(400, nSz), nl = wrap(c, ev.public_notes, nf, D.castW - D.roleW - 12);
-      nl.forEach((l, i) => ops.push({ t: l, x: D.roleW, y: cy + 10 + i * nLh, font: nf, col: ST.mut, col_: "cast" }));
+      const nSz = Math.max(10, ST.sizeCast - 2), nLh = Math.round(nSz * 1.25), nf = "italic " + F(400, nSz), nl = wrap(c, ev.public_notes, nf, D.castW - 16);
+      nl.forEach((l, i) => ops.push({ t: l, x: 0, y: cy + 10 + i * nLh, font: nf, col: ST.mut, col_: "cast" }));
       cy += nl.length * nLh + 3;
     }
     // time
@@ -1018,28 +1037,33 @@ body.cal-open { overflow: hidden; }
     c.fillStyle = ST.card; c.fillRect(x0, y0, tw, tableH);
     c.fillStyle = ST.brown; c.fillRect(x0, y0, tw, tblHead);
     c.fillStyle = ST.headText; c.font = F(700, 12);
-    const cx = { day: x0, time: x0 + D.dayW, ev: x0 + D.dayW + D.timeW, cast: x0 + D.dayW + D.timeW + D.evW };
-    [["ДАТА", cx.day + 10], ["ЧАС", cx.time + 8], ["ПОДІЯ · ТИП · ЛОКАЦІЯ", cx.ev + 12], ["РОЛЬ", cx.cast + 8], ["СКЛАД", cx.cast + 8 + D.roleW]].forEach(([t, x]) => c.fillText(t, x, y0 + 20));
+    const cx = {}; D.cols.forEach((k) => (cx[k] = D.pos[k].x));
+    const HL = { day: ["ДАТА", 10], time: ["ЧАС", 8], ev: ["ПОДІЯ · ТИП · ЛОКАЦІЯ", 12], role: ["РОЛЬ", 8], cast: ["СКЛАД", 8] };
+    D.cols.forEach((k) => c.fillText(HL[k][0], cx[k] + HL[k][1], y0 + 20));
+    const hline = (yy) => { // row separator: everywhere except the date column
+      c.strokeStyle = ST.line; c.lineWidth = 1;
+      [[x0, cx.day], [cx.day + D.w.day, x0 + tw]].forEach(([a, b]) => { if (b > a) { c.beginPath(); c.moveTo(a, yy + 0.5); c.lineTo(b, yy + 0.5); c.stroke(); } });
+    };
     let y = y0 + tblHead;
     days.forEach((d) => {
       const isToday = d.iso === today, we = d.idx >= 5, tintBg = isToday ? ST.today : we ? ST.weekend : null;
       if (tintBg) { c.fillStyle = tintBg; c.fillRect(x0, y, tw, d.h); }
-      c.fillStyle = isToday ? D.todayCell : we ? D.weekendCell : D.dayCell; c.fillRect(x0, y, D.dayW, d.h);
+      c.fillStyle = isToday ? D.todayCell : we ? D.weekendCell : D.dayCell; c.fillRect(cx.day, y, D.w.day, d.h);
       // day cell
       const dy = Math.round(ST.sizeDate * 1.47);
-      c.fillStyle = ST.ink; c.font = F(700, ST.sizeDate, "d"); c.fillText(d.iso.slice(8, 10) + "." + d.iso.slice(5, 7), x0 + 10, y + dy);
-      c.fillStyle = we ? ST.red : ST.mut; c.font = F(600, 12.5); c.fillText(S.WD[d.idx], x0 + 10, y + dy + 17);
-      if (isToday) { c.fillStyle = mix("#B98A3E", ST.ink, 0.25); c.font = F(700, 9.5); c.fillText("СЬОГОДНІ", x0 + 10, y + dy + 31); }
+      c.fillStyle = ST.ink; c.font = F(700, ST.sizeDate, "d"); c.fillText(d.iso.slice(8, 10) + "." + d.iso.slice(5, 7), cx.day + 10, y + dy);
+      c.fillStyle = we ? ST.red : ST.mut; c.font = F(600, 12.5); c.fillText(S.WD[d.idx], cx.day + 10, y + dy + 17);
+      if (isToday) { c.fillStyle = mix("#B98A3E", ST.ink, 0.25); c.font = F(700, 9.5); c.fillText("СЬОГОДНІ", cx.day + 10, y + dy + 31); }
       let ry = y;
       if (!d.rows.length) { c.fillStyle = D.empty; c.font = F(400, 13); c.fillText("— подій немає", cx.ev + 12, y + 20); }
       d.rows.forEach((r, ri) => {
         const rh = ri === d.rows.length - 1 ? d.h - (ry - y) : r.h;
-        if (ri > 0) { c.strokeStyle = ST.line; c.lineWidth = 1; c.beginPath(); c.moveTo(cx.time, ry + 0.5); c.lineTo(x0 + tw, ry + 0.5); c.stroke(); }
-        c.fillStyle = D.roleBg; c.fillRect(cx.cast, ry, D.roleW - 4, rh);
+        if (ri > 0) hline(ry);
+        c.fillStyle = D.roleBg; c.fillRect(cx.role, ry, D.w.role, rh);
         if (ST.stripe) { c.fillStyle = r.ev.type_color; c.fillRect(cx.time + 1, ry + 6, 3.5, rh - 12); }
         r.time.forEach((o) => { c.font = o.font; c.fillStyle = o.col; c.fillText(o.t, cx.time + 10, ry + o.dy); });
         r.ops.forEach((o) => {
-          const ox = o.col_ === "ev" ? cx.ev + 12 + o.x : cx.cast + 8 + o.x;
+          const ox = o.col_ === "ev" ? cx.ev + 12 + o.x : o.col_ === "role" ? cx.role + 8 + o.x : cx.cast + 8 + o.x;
           c.font = o.font; c.fillStyle = o.col; c.fillText(o.t, ox, ry + o.y);
           if (o.strike) c.fillRect(ox, ry + o.y - 5, c.measureText(o.t).width, 1.4);
         });
@@ -1051,7 +1075,7 @@ body.cal-open { overflow: hidden; }
     });
     // column dividers
     c.strokeStyle = ST.line; c.lineWidth = 1;
-    [cx.time, cx.ev, cx.cast, cx.cast + D.roleW - 4].forEach((x) => { c.beginPath(); c.moveTo(x, y0 + tblHead); c.lineTo(x, y0 + tableH); c.stroke(); });
+    D.cols.slice(1).forEach((k) => { const x = cx[k]; c.beginPath(); c.moveTo(x, y0 + tblHead); c.lineTo(x, y0 + tableH); c.stroke(); });
     c.restore();
     rr(c, x0, y0, tw, tableH, R); c.strokeStyle = ST.line; c.lineWidth = 1.4; c.stroke();
     if (footLines.length) { c.fillStyle = ST.mut; c.font = F(400, 12); footLines.forEach((t, i) => c.fillText(t, PAD, y0 + tableH + 26 + i * 17)); }
@@ -1066,6 +1090,11 @@ body.cal-open { overflow: hidden; }
       styleLoaded = true;
     }
     useStyle(savedStyle);
+  }
+  /** Column geometry of a style without drawing: { W, cols: [{ key, x, w }] } (image px; used by the editor ruler). */
+  function layout(style) {
+    const keep = { ST, D };
+    try { useStyle(style); return { W: D.W, cols: D.cols.map((k) => ({ key: k, x: D.pos[k].x, w: D.w[k] })) }; } finally { ST = keep.ST; D = keep.D; }
   }
   /** Draw pictures for the editor preview without touching the calendar UI. data = { events, month, categories, stats, filters } */
   async function preview(data, style, mode, scaleMax) {
@@ -1175,7 +1204,7 @@ body.cal-open { overflow: hidden; }
   }
   function reset() { openDate = null; const ov = document.getElementById("cal-day"); if (ov) ov.hidden = true; document.body.classList.remove("cal-open"); }
 
-  window.Cal = { render, bind, reset, preview, loadStyle, sanitize, defaults: () => Object.assign({}, DEFAULT_STYLE), presets: PRESETS, fontNames: FONT_NAMES, limits: LIMITS };
+  window.Cal = { render, bind, reset, preview, layout, colKeys: COLKEYS, widthKey: WKEY, loadStyle, sanitize, defaults: () => Object.assign({}, DEFAULT_STYLE), presets: PRESETS, fontNames: FONT_NAMES, limits: LIMITS };
 })();
 </script>
 <script type="text/plain" id="js-public">/* Public schedule controller: modes, filters, search, «Мій розклад», offline fallback. */
@@ -2565,14 +2594,14 @@ body.cal-open { overflow: hidden; }
       '<p class="muted" style="margin:-6px 0 14px;max-width:70ch">Тут налаштовується, як виглядає зображення розкладу, яке завантажують із календаря. Зміни одразу видно праворуч на реальних подіях. Натисніть «Зберегти для всіх», щоб нове оформлення бачили всі, хто завантажує зображення.</p>' +
       '<div class="ied"><div class="ied-prev card"><div class="ied-bar"><label>Місяць <input class="input" type="month" id="ie-month" value="' + month + '"></label>' +
       '<label>Зображень <select class="select" id="ie-mode"><option value="2">2 (місяць навпіл)</option><option value="1">1 (весь місяць)</option></select></label>' +
-      '<span class="muted" id="ie-size"></span></div><div id="ie-canvas" class="ied-canvas"><p class="muted">Малюю…</p></div></div>' +
+      '<span class="muted" id="ie-size"></span></div><div id="ie-wrap" class="ied-wrap"><div id="ie-ruler" class="ied-ruler" aria-label="Колонки таблиці"></div><div id="ie-canvas" class="ied-canvas"><p class="muted">Малюю…</p></div></div></div>' +
       '<div class="ied-ctl card">' +
       '<div class="ied-actions"><button class="btn btn-primary" id="ie-save" type="button">Зберегти для всіх</button><button class="btn" id="ie-undo" type="button">Скасувати зміни</button><span class="muted" id="ie-dirty" aria-live="polite"></span></div>' +
       '<details open><summary>Готові теми</summary><div class="chips" id="ie-presets">' + Object.keys(Cal.presets).map((n) => '<button type="button" class="chip" data-preset="' + esc(n) + '">' + esc(n) + "</button>").join("") + "</div></details>" +
       '<details open><summary>Кольори</summary>' + COLORS.map(colorRow).join("") + "</details>" +
       '<details><summary>Шрифти та розміри</summary>' + fontSel("font", "Основний шрифт") + fontSel("headFont", "Шрифт заголовків") + SIZES.map(([k, l]) => range(k, l, 0.5)).join("") + "</details>" +
-      '<details><summary>Ролі</summary><div class="ied-row"><label for="ie-roleWeight">Жирність</label><select class="select" id="ie-roleWeight" data-k="roleWeight"><option value="400">Звичайна</option><option value="600">Напівжирна</option><option value="700">Жирна</option><option value="800">Дуже жирна</option><option value="900">Найжирніша</option></select></div>' + range("roleW", "Ширина колонки «Роль»") + "</details>" +
-      '<details><summary>Розміри та колонки</summary>' + range("width", "Ширина зображення, px") + range("evW", "Ширина колонки «Подія»") + range("radius", "Заокруглення кутів") + "</details>" +
+      '<details><summary>Ролі</summary><div class="ied-row"><label for="ie-roleWeight">Жирність</label><select class="select" id="ie-roleWeight" data-k="roleWeight"><option value="400">Звичайна</option><option value="600">Напівжирна</option><option value="700">Жирна</option><option value="800">Дуже жирна</option><option value="900">Найжирніша</option></select></div>' + "</details>" +
+      '<details open><summary>Колонки</summary><p class="muted" style="margin:6px 0">Порядок: перетягніть назву колонки над переглядом або натисніть ↑ ↓. Ширина: перетягніть праву межу колонки, як в Excel, або введіть число (px).</p><div id="ie-cols"></div>' + range("radius", "Заокруглення кутів") + "</details>" +
       '<details open><summary>Що показувати</summary>' + FLAGS.map(([k, l]) => '<label class="ied-check"><input type="checkbox" data-k="' + k + '"> ' + l + "</label>").join("") + "</details>" +
       '<details><summary>Тексти</summary><div class="field"><label for="ie-label">Підпис над назвою місяця (після назви театру)</label><input class="input" id="ie-label" data-k="label" maxlength="60"></div>' +
       '<div class="field"><label for="ie-footer">Підпис унизу</label><textarea class="input" id="ie-footer" data-k="footer" rows="3" maxlength="200"></textarea></div></details>' +
@@ -2583,6 +2612,7 @@ body.cal-open { overflow: hidden; }
       all("[data-k]").forEach((el) => { const v = cur[el.dataset.k]; if (el.type === "checkbox") el.checked = !!v; else el.value = v; });
       all("[data-o]").forEach((o) => { const v = cur[o.dataset.o]; o.textContent = typeof v === "number" ? String(v) : String(v).toUpperCase(); });
       all("[data-preset]").forEach((b) => { const p = presetResult(b.dataset.preset); b.setAttribute("aria-pressed", String(JSON.stringify(Cal.sanitize(p)) === JSON.stringify(Cal.sanitize(colorsOf(cur, p))))); });
+      if (typeof positionRuler === "function") { positionRuler(); syncCols(); }
       const dirty = JSON.stringify(cur) !== base;
       $("#ie-dirty").textContent = dirty ? "Є незбережені зміни" : "Збережено";
       $("#ie-save").disabled = !dirty; $("#ie-undo").disabled = !dirty;
@@ -2605,12 +2635,87 @@ body.cal-open { overflow: hidden; }
         if (my !== seq) return;
         box.innerHTML = "";
         cvs.forEach((cv, i) => { cv.className = "ied-img"; cv.setAttribute("role", "img"); cv.setAttribute("aria-label", "Попередній перегляд, частина " + (i + 1)); box.appendChild(cv); });
-        $("#ie-size").textContent = "Ширина збереженого зображення: " + Math.round(cvs[0].width / 1.5 * 2) + " px";
+        $("#ie-size").textContent = "Ширина збереженого зображення: " + Cal.layout(cur).W * 2 + " px";
         const dl = $("#ie-dl"); dl.href = cvs[0].toDataURL("image/png");
         if (!dataCache.events.length) box.insertAdjacentHTML("afterbegin", '<p class="muted">У цьому місяці немає подій — оберіть інший місяць, щоб побачити таблицю зі складом.</p>');
       } catch (e) { if (my === seq) box.innerHTML = '<p class="muted">Не вдалося намалювати: ' + esc(e.message || e) + "</p>"; }
     }
     const later = () => { clearTimeout(timer); timer = setTimeout(paint, 90); syncControls(); };
+
+
+    // ---------------------------------------------------------------- columns: order + Excel-like widths
+    const COLNAME = { day: "Дата", time: "Час", ev: "Подія", role: "Роль", cast: "Склад" }, WK = Cal.widthKey, MAXW = 2000;
+    const clampW = (k, v) => Math.min(lim[WK[k]][1], Math.max(lim[WK[k]][0], Math.round(v)));
+    function setWidth(k, v) {
+      const next = Object.assign({}, cur, { [WK[k]]: clampW(k, v) }), W = Cal.layout(next).W;
+      if (W > MAXW) next[WK[k]] = clampW(k, next[WK[k]] - (W - MAXW));
+      next.width = Cal.layout(next).W; cur = next;
+    }
+    function moveCol(k, to) {
+      const a = cur.cols.slice(), i = a.indexOf(k); to = Math.max(0, Math.min(4, to)); if (i === to) return false;
+      a.splice(i, 1); a.splice(to, 0, k); cur = Object.assign({}, cur, { cols: a }); return true;
+    }
+    const wrap = $("#ie-wrap"), ruler = $("#ie-ruler");
+    COLNAME && Object.keys(COLNAME).forEach((k) => {
+      const d = document.createElement("div"); d.className = "ied-rc"; d.dataset.col = k;
+      d.innerHTML = '<button type="button" class="ied-mv" data-mv="-1" aria-label="Перемістити «' + COLNAME[k] + '» ліворуч">◀</button><span class="ied-name" data-drag="' + k + '" title="Перетягніть, щоб змінити порядок">' + COLNAME[k] + '</span><button type="button" class="ied-mv" data-mv="1" aria-label="Перемістити «' + COLNAME[k] + '» праворуч">▶</button>' +
+        '<span class="ied-h" data-h="' + k + '" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Ширина колонки «' + COLNAME[k] + '»: стрілки ← → змінюють на 4 px"></span>';
+      ruler.appendChild(d);
+    });
+    function positionRuler() {
+      const L = Cal.layout(cur);
+      L.cols.forEach((c) => { const d = ruler.querySelector('[data-col="' + c.key + '"]'); d.style.left = (c.x / L.W * 100) + "%"; d.style.width = (c.w / L.W * 100) + "%"; d.style.order = ""; });
+      ruler.querySelectorAll(".ied-mv").forEach((b) => { const k = b.closest("[data-col]").dataset.col, i = cur.cols.indexOf(k); b.disabled = (b.dataset.mv === "-1" && i === 0) || (b.dataset.mv === "1" && i === 4); });
+      return L;
+    }
+    function syncCols() {
+      const box = $("#ie-cols"), sig = cur.cols.join();
+      if (box.dataset.sig !== sig) {
+        box.dataset.sig = sig;
+        box.innerHTML = cur.cols.map((k, i) => '<div class="ied-crow"><b>' + (i + 1) + ". " + COLNAME[k] + '</b><button type="button" class="btn btn-sm" data-up="' + k + '" aria-label="Вище: ' + COLNAME[k] + '"' + (i === 0 ? " disabled" : "") + '>↑</button><button type="button" class="btn btn-sm" data-down="' + k + '" aria-label="Нижче: ' + COLNAME[k] + '"' + (i === 4 ? " disabled" : "") + '>↓</button>' +
+          '<input class="input" type="number" inputmode="numeric" data-w="' + k + '" min="' + lim[WK[k]][0] + '" max="' + lim[WK[k]][1] + '" aria-label="Ширина колонки «' + COLNAME[k] + '», px"><span class="muted">px</span></div>').join("");
+      }
+      box.querySelectorAll("[data-w]").forEach((i) => { if (document.activeElement !== i) i.value = cur[WK[i.dataset.w]]; });
+    }
+    let drag = null;
+    const scaleNow = () => wrap.clientWidth / Cal.layout(cur).W;
+    function freeze(px) { wrap.style.width = px ? px + "px" : ""; }
+    ruler.addEventListener("pointerdown", (e) => {
+      const h = e.target.closest("[data-h]"), n = e.target.closest("[data-drag]");
+      if (h) { drag = { type: "w", k: h.dataset.h, x: e.clientX, w0: cur[WK[h.dataset.h]], sc: scaleNow() }; freeze(wrap.clientWidth); }
+      else if (n) { drag = { type: "mv", k: n.dataset.drag }; }
+      else return;
+      (h || n).setPointerCapture(e.pointerId); e.preventDefault();
+    });
+    ruler.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      if (drag.type === "w") { setWidth(drag.k, drag.w0 + (e.clientX - drag.x) / drag.sc); }
+      else {
+        const r = wrap.getBoundingClientRect(), L = Cal.layout(cur), px = (e.clientX - r.left) / r.width * L.W;
+        const idx = L.cols.findIndex((c) => px >= c.x && px < c.x + c.w);
+        if (idx < 0 || !moveCol(drag.k, idx)) return;
+      }
+      positionRuler(); syncCols(); later();
+    });
+    const endDrag = () => { if (drag) { drag = null; freeze(0); positionRuler(); } };
+    ruler.addEventListener("pointerup", endDrag); ruler.addEventListener("pointercancel", endDrag);
+    ruler.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-mv]"); if (!b) return;
+      const k = b.closest("[data-col]").dataset.col; if (moveCol(k, cur.cols.indexOf(k) + +b.dataset.mv)) { positionRuler(); syncCols(); later(); }
+    });
+    ruler.addEventListener("keydown", (e) => {
+      const h = e.target.closest("[data-h]"); if (!h || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+      e.preventDefault(); const k = h.dataset.h; setWidth(k, cur[WK[k]] + (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 16 : 4)); positionRuler(); syncCols(); later();
+    });
+    const colBox = $("#ie-cols");
+    colBox.addEventListener("click", (e) => {
+      const u = e.target.closest("[data-up]"), d = e.target.closest("[data-down]");
+      if (u && moveCol(u.dataset.up, cur.cols.indexOf(u.dataset.up) - 1) || d && moveCol(d.dataset.down, cur.cols.indexOf(d.dataset.down) + 1)) { positionRuler(); syncCols(); later(); }
+    });
+    colBox.addEventListener("input", (e) => {
+      const i = e.target.closest("[data-w]"); if (!i || i.value === "") return;
+      setWidth(i.dataset.w, +i.value); positionRuler(); later();
+    });
 
     root.addEventListener("input", (e) => {
       const el = e.target.closest("[data-k]"); if (!el) return;
