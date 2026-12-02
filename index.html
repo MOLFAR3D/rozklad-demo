@@ -866,9 +866,10 @@ body.cal-open { overflow: hidden; }
   // Limits below mirror app/image_style.py (the server re-checks them).
   const DEFAULT_STYLE = {
     bg: "#F7F2EC", card: "#FFFDF9", soft: "#EEE5DB", ink: "#302820", brown: "#604B3D", mut: "#75695F", line: "#DED3C8", weekend: "#F8ECE9", today: "#FBF0D9", red: "#965F61", headText: "#FFFFFF",
-    font: "sans", headFont: "serif", width: 960, dayW: 66, timeW: 56, evW: 240, roleW: 96, castW: 462, cols: ["day", "time", "ev", "role", "cast"],
+    font: "sans", headFont: "serif", width: 960, dayW: 66, timeW: 56, evW: 240, roleW: 150, castW: 408, cols: ["day", "time", "ev", "role", "cast"],
     sizeTitle: 30, sizeDate: 17, sizeEvent: 15, sizeSub: 12.5, sizeCast: 14, sizeRole: 12, sizeTime: 15, radius: 12, roleWeight: 800, roleUpper: true,
     stripe: true, showEmpty: true, showNotes: true, showStats: true, showEnd: true, showFooter: true, showStamp: true,
+    castCodes: ["actors"], nameDay: "Дата", nameTime: "Час", nameEv: "Подія · тип · локація", nameRole: "Команда", nameCast: "Склад",
     label: "РОЗКЛАД РОБОТИ", footer: "Кольорова смужка — тип події. Скасовані події закреслено.",
   };
   const COLKEYS = ["day", "time", "ev", "role", "cast"], WKEY = { day: "dayW", time: "timeW", ev: "evW", role: "roleW", cast: "castW" };
@@ -895,7 +896,8 @@ body.cal-open { overflow: hidden; }
       else if (typeof d === "number") { const n = +v; if (isFinite(n) && v !== "" && v !== null) { const [lo, hi] = LIMITS[k]; const c = Math.min(hi, Math.max(lo, n)); o[k] = Number.isInteger(d) && !/^size/.test(k) ? Math.round(c) : Math.round(c * 2) / 2; } }
       else if (k === "cols") { if (Array.isArray(v) && v.length === 5 && COLKEYS.every((c) => v.includes(c))) o.cols = v.slice(); }
       else if (k === "font" || k === "headFont") { if (FONTS[v]) o[k] = v; }
-      else if (/^(label|footer)$/.test(k)) { if (typeof v === "string") o[k] = v.replace(/\s+/g, " ").trim().slice(0, k === "label" ? 60 : 200); }
+      else if (/^(label|footer|name[A-Z]\w*)$/.test(k)) { if (typeof v === "string") o[k] = v.replace(/\s+/g, " ").trim().slice(0, k === "footer" ? 200 : k === "label" ? 60 : 40); }
+      else if (k === "castCodes") { if (Array.isArray(v)) o.castCodes = v.filter((c, i) => typeof c === "string" && /^[a-z0-9_-]{1,32}$/i.test(c) && v.indexOf(c) === i).slice(0, 12); }
       else if (typeof v === "string" && HEXRE.test(v)) o[k] = v.toUpperCase();
     }
     return o;
@@ -934,6 +936,18 @@ body.cal-open { overflow: hidden; }
   }
   function rr(c, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 
+  /** Like wrap(), but the first line is shorter (a bold label sits in front of it). */
+  function wrapHang(c, text, font, firstW, restW) {
+    c.font = font;
+    const words = String(text).split(/\s+/).filter(Boolean), lines = [];
+    let cur = "", max = firstW;
+    for (const w of words) {
+      const t = cur ? cur + " " + w : w;
+      if (c.measureText(t).width <= max || !cur) cur = t; else { lines.push(cur); cur = w; max = restW; }
+    }
+    if (cur) lines.push(cur);
+    return lines.length ? lines : [""];
+  }
   const norm0 = (t) => String(t || "").toLocaleLowerCase("uk");
   /** Lay out one event as a table row (relative coordinates inside the row). */
   function layoutRow(c, ev, cats) {
@@ -949,20 +963,29 @@ body.cal-open { overflow: hidden; }
     const sLh = Math.round(ST.sizeSub * 1.28), sf = F(400, ST.sizeSub), sl = wrap(c, sub, sf, D.evW - 30);
     sl.forEach((l, i) => ops.push({ t: l, x: 12, y: ey + Math.round(sLh * 0.75) + i * sLh, font: sf, col: cx ? ST.red : ST.mut, col_: "ev" }));
     ey += sl.length * sLh + 8;
-    // cast column: roles in their own sub-column (bold, dark), names next to them
+    // «Склад» = only the chosen groups (actors by default), names without labels;
+    // «Команда» = everyone else: bold label + names, one line per group
     const by = new Map();
     for (const a of ev.assignments) { if (!by.has(a.group_id)) by.set(a.group_id, []); if (!by.get(a.group_id).includes(a.name)) by.get(a.group_id).push(a.name); }
-    const order = cats.map((k) => k.id), nameW = D.castW - 16, cLh = Math.round(ST.sizeCast * 1.21), cf = F(400, ST.sizeCast);
-    let cy = 9;
+    const order = cats.map((k) => k.id), cLh = Math.round(ST.sizeCast * 1.21), cf = F(400, ST.sizeCast), base = Math.round(cLh * 0.76);
+    const isCast = (gid) => { const k = cats.find((x) => x.id === gid); return !!k && ST.castCodes.includes(k.code); };
     const groups = [...by.keys()].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-    groups.forEach((gid) => {
-      const nm = S.groupLabel(cats.find((k) => k.id === gid)), lab = ABBR[nm] || nm;
-      ops.push({ t: ST.roleUpper ? lab.toUpperCase() : lab, x: 0, y: cy + Math.round(cLh * 0.76), font: F(ST.roleWeight, ST.sizeRole), col: ST.brown, col_: "role" });
-      const nl = wrap(c, by.get(gid).join(", "), cf, nameW);
-      nl.forEach((l, i) => ops.push({ t: l, x: 0, y: cy + Math.round(cLh * 0.76) + i * cLh, font: cf, col: cx ? ST.mut : ST.ink, col_: "cast" }));
+    let cy = 9, ty = 9;
+    const castNames = []; groups.filter(isCast).forEach((g) => by.get(g).forEach((n) => { if (!castNames.includes(n)) castNames.push(n); }));
+    if (castNames.length) {
+      const nl = wrap(c, castNames.join(", "), cf, D.castW - 16);
+      nl.forEach((l, i) => ops.push({ t: l, x: 0, y: cy + base + i * cLh, font: cf, col: cx ? ST.mut : ST.ink, col_: "cast" }));
       cy += nl.length * cLh + 3;
+    } else if (!groups.length) { ops.push({ t: "Склад не вказано", x: 0, y: cy + 13, font: F(400, Math.max(10, ST.sizeCast - 1)), col: ST.mut, col_: "cast" }); cy += 20; }
+    else { ops.push({ t: "—", x: 0, y: cy + base, font: cf, col: ST.mut, col_: "cast" }); cy += cLh + 3; }
+    groups.filter((g) => !isCast(g)).forEach((gid) => {
+      const nm = S.groupLabel(cats.find((k) => k.id === gid)), lab = ST.roleUpper ? (ABBR[nm] || nm).toUpperCase() : (ABBR[nm] || nm), lf = F(ST.roleWeight, ST.sizeRole);
+      c.font = lf; const lw = Math.ceil(c.measureText(lab).width) + 7;
+      const nl = wrapHang(c, by.get(gid).join(", "), cf, D.roleW - 16 - lw, D.roleW - 16);
+      ops.push({ t: lab, x: 0, y: ty + base, font: lf, col: ST.brown, col_: "role" });
+      nl.forEach((l, i) => ops.push({ t: l, x: i === 0 ? lw : 0, y: ty + base + i * cLh, font: cf, col: cx ? ST.mut : ST.ink, col_: "role" }));
+      ty += nl.length * cLh + 3;
     });
-    if (!groups.length) { ops.push({ t: "Склад не вказано", x: 0, y: cy + 13, font: F(400, Math.max(10, ST.sizeCast - 1)), col: ST.mut, col_: "cast" }); cy += 20; }
     cy += 5;
     if (ST.showNotes && ev.public_notes) {
       const nSz = Math.max(10, ST.sizeCast - 2), nLh = Math.round(nSz * 1.25), nf = "italic " + F(400, nSz), nl = wrap(c, ev.public_notes, nf, D.castW - 16);
@@ -975,7 +998,7 @@ body.cal-open { overflow: hidden; }
       time.push({ t: ev.start_time, font: F(700, ST.sizeTime, "d"), dy: t1, col: ST.ink });
       if (ST.showEnd && ev.end_time) time.push({ t: "до " + ev.end_time, font: F(400, small), dy: t1 + Math.round(ST.sizeTime), col: ST.mut });
     } else { time.push({ t: "час", font: F(600, small), dy: t1 - 2, col: ST.mut }); time.push({ t: "уточн.", font: F(600, small), dy: t1 + Math.round(small) - 1, col: ST.mut }); }
-    return { ev, ops, time, h: Math.max(ey, cy, 44, t1 + Math.round(ST.sizeTime) + 8) };
+    return { ev, ops, time, h: Math.max(ey, cy, ty + 5, 44, t1 + Math.round(ST.sizeTime) + 8) };
   }
 
   function buildDays(cats, from, to) {
@@ -1038,8 +1061,8 @@ body.cal-open { overflow: hidden; }
     c.fillStyle = ST.brown; c.fillRect(x0, y0, tw, tblHead);
     c.fillStyle = ST.headText; c.font = F(700, 12);
     const cx = {}; D.cols.forEach((k) => (cx[k] = D.pos[k].x));
-    const HL = { day: ["ДАТА", 10], time: ["ЧАС", 8], ev: ["ПОДІЯ · ТИП · ЛОКАЦІЯ", 12], role: ["РОЛЬ", 8], cast: ["СКЛАД", 8] };
-    D.cols.forEach((k) => c.fillText(HL[k][0], cx[k] + HL[k][1], y0 + 20));
+    const HL = { day: [ST.nameDay, 10], time: [ST.nameTime, 8], ev: [ST.nameEv, 12], role: [ST.nameRole, 8], cast: [ST.nameCast, 8] };
+    D.cols.forEach((k) => c.fillText(HL[k][0].toUpperCase(), cx[k] + HL[k][1], y0 + 20));
     const hline = (yy) => { // row separator: everywhere except the date column
       c.strokeStyle = ST.line; c.lineWidth = 1;
       [[x0, cx.day], [cx.day + D.w.day, x0 + tw]].forEach(([a, b]) => { if (b > a) { c.beginPath(); c.moveTo(a, yy + 0.5); c.lineTo(b, yy + 0.5); c.stroke(); } });
@@ -2601,15 +2624,16 @@ body.cal-open { overflow: hidden; }
       '<details open><summary>Кольори</summary>' + COLORS.map(colorRow).join("") + "</details>" +
       '<details><summary>Шрифти та розміри</summary>' + fontSel("font", "Основний шрифт") + fontSel("headFont", "Шрифт заголовків") + SIZES.map(([k, l]) => range(k, l, 0.5)).join("") + "</details>" +
       '<details><summary>Ролі</summary><div class="ied-row"><label for="ie-roleWeight">Жирність</label><select class="select" id="ie-roleWeight" data-k="roleWeight"><option value="400">Звичайна</option><option value="600">Напівжирна</option><option value="700">Жирна</option><option value="800">Дуже жирна</option><option value="900">Найжирніша</option></select></div>' + "</details>" +
-      '<details open><summary>Колонки</summary><p class="muted" style="margin:6px 0">Порядок: перетягніть назву колонки над переглядом або натисніть ↑ ↓. Ширина: перетягніть праву межу колонки, як в Excel, або введіть число (px).</p><div id="ie-cols"></div>' + range("radius", "Заокруглення кутів") + "</details>" +
+      '<details open><summary>Колонки</summary><p class="muted" style="margin:6px 0">Порядок: перетягніть назву колонки над переглядом або натисніть ↑ ↓. Ширина: перетягніть праву межу колонки, як в Excel, або введіть число (px).</p><div id="ie-cols"></div><div class="field" style="margin-top:10px"><span class="label">У колонку «<span data-nm="nameCast"></span>» потрапляють групи:</span><div id="ie-groups" class="muted">Завантаження…</div><span class="hint">Решта груп (звук, адміністратори тощо) показуються в колонці «<span data-nm="nameRole"></span>».</span></div>' + range("radius", "Заокруглення кутів") + "</details>" +
       '<details open><summary>Що показувати</summary>' + FLAGS.map(([k, l]) => '<label class="ied-check"><input type="checkbox" data-k="' + k + '"> ' + l + "</label>").join("") + "</details>" +
-      '<details><summary>Тексти</summary><div class="field"><label for="ie-label">Підпис над назвою місяця (після назви театру)</label><input class="input" id="ie-label" data-k="label" maxlength="60"></div>' +
+      '<details><summary>Тексти</summary><p class="muted" style="margin:6px 0">Назви колонок у шапці таблиці:</p>' + [["nameDay", "Дата"], ["nameTime", "Час"], ["nameEv", "Подія"], ["nameRole", "Команда (звук, адміністратори…)"], ["nameCast", "Склад (актори)"]].map(([k, l]) => '<div class="field"><label for="ie-' + k + '">' + l + '</label><input class="input" id="ie-' + k + '" data-k="' + k + '" maxlength="40"></div>').join("") + '<div class="field"><label for="ie-label">Підпис над назвою місяця (після назви театру)</label><input class="input" id="ie-label" data-k="label" maxlength="60"></div>' +
       '<div class="field"><label for="ie-footer">Підпис унизу</label><textarea class="input" id="ie-footer" data-k="footer" rows="3" maxlength="200"></textarea></div></details>' +
       '<div class="ied-actions" style="margin-top:12px"><button class="btn" id="ie-reset" type="button">Типові значення</button><a class="btn" id="ie-dl" href="#" download="ПРОБА_РОЗКЛАД.png">Завантажити пробне зображення</a></div></div></div>';
 
     const $ = (s) => root.querySelector(s), all = (s) => [...root.querySelectorAll(s)];
     function syncControls() {
-      all("[data-k]").forEach((el) => { const v = cur[el.dataset.k]; if (el.type === "checkbox") el.checked = !!v; else el.value = v; });
+      all("[data-k]").forEach((el) => { const v = cur[el.dataset.k]; if (el.type === "checkbox") el.checked = !!v; else if (document.activeElement !== el) el.value = v; });
+      all("[data-nm]").forEach((o) => (o.textContent = cur[o.dataset.nm]));
       all("[data-o]").forEach((o) => { const v = cur[o.dataset.o]; o.textContent = typeof v === "number" ? String(v) : String(v).toUpperCase(); });
       all("[data-preset]").forEach((b) => { const p = presetResult(b.dataset.preset); b.setAttribute("aria-pressed", String(JSON.stringify(Cal.sanitize(p)) === JSON.stringify(Cal.sanitize(colorsOf(cur, p))))); });
       if (typeof positionRuler === "function") { positionRuler(); syncCols(); }
@@ -2626,11 +2650,23 @@ body.cal-open { overflow: hidden; }
       if (ref) cats = ref.categories;
       return { events: data.events, month: data.month, categories: cats, stats: data.stats, filters: [] };
     }
+    function renderGroups() {
+      const box = $("#ie-groups"); if (!cats) return;
+      const sig = cats.map((c) => c.code).join() + "|" + cur.castCodes.join();
+      if (box.dataset.sig === sig) return; box.dataset.sig = sig;
+      box.innerHTML = cats.filter((c) => !c.archived).map((c) => '<label class="ied-check"><input type="checkbox" data-grp="' + esc(c.code) + '"' + (cur.castCodes.includes(c.code) ? " checked" : "") + "> " + esc(c.name) + "</label>").join("");
+    }
+    $("#ie-groups").addEventListener("change", (e) => {
+      const i = e.target.closest("[data-grp]"); if (!i) return;
+      const set = new Set(cur.castCodes); i.checked ? set.add(i.dataset.grp) : set.delete(i.dataset.grp);
+      cur = Object.assign({}, cur, { castCodes: [...set] }); later();
+    });
     let dataCache = null, dataMonth = null;
     async function paint() {
       const my = ++seq, box = $("#ie-canvas");
       try {
         if (dataMonth !== month) { dataCache = await loadData(); dataMonth = month; }
+        renderGroups();
         const cvs = await Cal.preview(dataCache, cur, mode, 1.5);
         if (my !== seq) return;
         box.innerHTML = "";
@@ -2644,7 +2680,7 @@ body.cal-open { overflow: hidden; }
 
 
     // ---------------------------------------------------------------- columns: order + Excel-like widths
-    const COLNAME = { day: "Дата", time: "Час", ev: "Подія", role: "Роль", cast: "Склад" }, WK = Cal.widthKey, MAXW = 2000;
+    const NK = { day: "nameDay", time: "nameTime", ev: "nameEv", role: "nameRole", cast: "nameCast" }, COLNAME = { day: "Дата", time: "Час", ev: "Подія", role: "Команда", cast: "Склад" }, WK = Cal.widthKey, MAXW = 2000;
     const clampW = (k, v) => Math.min(lim[WK[k]][1], Math.max(lim[WK[k]][0], Math.round(v)));
     function setWidth(k, v) {
       const next = Object.assign({}, cur, { [WK[k]]: clampW(k, v) }), W = Cal.layout(next).W;
@@ -2664,6 +2700,7 @@ body.cal-open { overflow: hidden; }
     });
     function positionRuler() {
       const L = Cal.layout(cur);
+      ruler.querySelectorAll("[data-drag]").forEach((n) => { n.textContent = cur[NK[n.dataset.drag]]; });
       L.cols.forEach((c) => { const d = ruler.querySelector('[data-col="' + c.key + '"]'); d.style.left = (c.x / L.W * 100) + "%"; d.style.width = (c.w / L.W * 100) + "%"; d.style.order = ""; });
       ruler.querySelectorAll(".ied-mv").forEach((b) => { const k = b.closest("[data-col]").dataset.col, i = cur.cols.indexOf(k); b.disabled = (b.dataset.mv === "-1" && i === 0) || (b.dataset.mv === "1" && i === 4); });
       return L;
@@ -2672,9 +2709,10 @@ body.cal-open { overflow: hidden; }
       const box = $("#ie-cols"), sig = cur.cols.join();
       if (box.dataset.sig !== sig) {
         box.dataset.sig = sig;
-        box.innerHTML = cur.cols.map((k, i) => '<div class="ied-crow"><b>' + (i + 1) + ". " + COLNAME[k] + '</b><button type="button" class="btn btn-sm" data-up="' + k + '" aria-label="Вище: ' + COLNAME[k] + '"' + (i === 0 ? " disabled" : "") + '>↑</button><button type="button" class="btn btn-sm" data-down="' + k + '" aria-label="Нижче: ' + COLNAME[k] + '"' + (i === 4 ? " disabled" : "") + '>↓</button>' +
+        box.innerHTML = cur.cols.map((k, i) => '<div class="ied-crow"><b>' + (i + 1) + '. <span data-cn="' + k + '"></span></b><button type="button" class="btn btn-sm" data-up="' + k + '" aria-label="Вище: ' + COLNAME[k] + '"' + (i === 0 ? " disabled" : "") + '>↑</button><button type="button" class="btn btn-sm" data-down="' + k + '" aria-label="Нижче: ' + COLNAME[k] + '"' + (i === 4 ? " disabled" : "") + '>↓</button>' +
           '<input class="input" type="number" inputmode="numeric" data-w="' + k + '" min="' + lim[WK[k]][0] + '" max="' + lim[WK[k]][1] + '" aria-label="Ширина колонки «' + COLNAME[k] + '», px"><span class="muted">px</span></div>').join("");
       }
+      box.querySelectorAll("[data-cn]").forEach((n) => (n.textContent = cur[NK[n.dataset.cn]]));
       box.querySelectorAll("[data-w]").forEach((i) => { if (document.activeElement !== i) i.value = cur[WK[i.dataset.w]]; });
     }
     let drag = null;
