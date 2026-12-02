@@ -866,7 +866,7 @@ body.cal-open { overflow: hidden; }
     groups.forEach((gid, gi) => {
       if (px > 0) px += 7;
       const nm = S.groupLabel(cats.find((k) => k.id === gid));
-      put((ABBR[nm] || nm).toUpperCase(), F(700, 10.5), PAL.mut);
+      put((ABBR[nm] || nm).toUpperCase(), F(800, 11.5), PAL.brown);
       const names = by.get(gid);
       names.forEach((n, i) => put(n + (i < names.length - 1 || gi < groups.length - 1 ? "," : ""), F(400, 13.5), cx ? PAL.mut : PAL.ink));
     });
