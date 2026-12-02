@@ -829,48 +829,64 @@ body.cal-open { overflow: hidden; }
     return lines.length ? lines : [""];
   }
 
-  function eventBlock(c, ev, cats, w) {
-    const timeW = 92, x0 = 16 + timeW, mainW = w - x0 - 16;
+  function wrapHang(c, text, font, firstW, restW) {
+    c.font = font;
+    const words = String(text).split(/\s+/).filter(Boolean), lines = [];
+    let cur = "", lim = firstW;
+    for (const w of words) {
+      const t = cur ? cur + " " + w : w;
+      if (c.measureText(t).width <= lim || !cur) cur = t; else { lines.push(cur); cur = w; lim = restW; }
+    }
+    if (cur) lines.push(cur);
+    return lines.length ? lines : [""];
+  }
+
+  function eventBlock(c, ev, cats, w, narrow) {
+    const timeW = narrow ? 58 : 92, x0 = (narrow ? 12 : 16) + timeW, mainW = w - x0 - (narrow ? 10 : 16);
     const ops = []; let y = 12;
     // time column
     const timeOps = [];
     if (ev.start_time) {
-      timeOps.push({ t: ev.start_time, font: F(700, 22, "d"), dy: 22 });
+      timeOps.push({ t: ev.start_time, font: F(700, narrow ? 19 : 22, "d"), dy: 22 });
       if (ev.end_time) timeOps.push({ t: "до " + ev.end_time, font: F(400, 14), dy: 40, col: PAL.mut });
-    } else wrap(c, "Час уточнюється", F(600, 14), timeW - 8).forEach((l, i) => timeOps.push({ t: l, font: F(600, 14), dy: 17 + i * 17, col: PAL.mut }));
+    } else wrap(c, "Час уточнюється", F(600, narrow ? 12 : 14), timeW - 6).forEach((l, i) => timeOps.push({ t: l, font: F(600, narrow ? 12 : 14), dy: 17 + i * 15, col: PAL.mut }));
     const cx = ev.status === "cancelled";
     // title
-    const tl = wrap(c, ev.title, F(700, 19, "d"), mainW);
-    tl.forEach((l, i) => ops.push({ k: "text", t: l, x: x0, y: y + 19 + i * 25, font: F(700, 19, "d"), col: cx ? PAL.mut : PAL.ink, strike: cx }));
+    const tl = wrap(c, ev.title, F(700, narrow ? 18 : 19, "d"), mainW);
+    tl.forEach((l, i) => ops.push({ k: "text", t: l, x: x0, y: y + 19 + i * 25, font: F(700, narrow ? 18 : 19, "d"), col: cx ? PAL.mut : PAL.ink, strike: cx }));
     y += tl.length * 25 + 4;
     // badges
     c.font = F(600, 13);
     let bx = x0;
     const badge = (text, bg, fg) => { const bw = c.measureText(text).width + 16; ops.push({ k: "badge", x: bx, y, w: bw, h: 22, t: text, bg, fg }); bx += bw + 6; };
     badge(ev.type_name, tint(ev.type_color), PAL.ink);
-    if (ev.status === "confirmed") badge(ev.status_label, "#E3EADB", "#3F5234");
+    if (ev.status === "confirmed" && !narrow) badge(ev.status_label, "#E3EADB", "#3F5234");
     else if (ev.status === "cancelled") badge(ev.status_label, "#F2DCDC", PAL.red);
     else if (ev.status === "done") badge(ev.status_label, PAL.soft, PAL.mut);
     ops.push({ k: "dot", x: x0 - 8, y: y + 11, col: ev.type_color });
     y += 30;
-    // location
-    const loc = [ev.location_name, ev.location_details].filter(Boolean).join(" · ");
-    if (loc) {
-      const ll = wrap(c, loc, F(400, 15), mainW - 74);
-      ops.push({ k: "text", t: "ЛОКАЦІЯ", x: x0, y: y + 14, font: F(700, 12), col: PAL.mut });
-      ll.forEach((l, i) => ops.push({ k: "text", t: l, x: x0 + 74, y: y + 15 + i * 20, font: F(400, 15), col: PAL.ink }));
-      y += ll.length * 20 + 4;
-    }
-    // people
+    // location + people
     const by = new Map();
     for (const a of ev.assignments) { if (!by.has(a.group_id)) by.set(a.group_id, []); if (!by.get(a.group_id).includes(a.name)) by.get(a.group_id).push(a.name); }
     const order = cats.map((k) => k.id);
-    [...by.keys()].sort((a, b) => order.indexOf(a) - order.indexOf(b)).forEach((gid) => {
-      const lab = S.groupLabel(cats.find((k) => k.id === gid)).toUpperCase();
-      const pl = wrap(c, by.get(gid).join(", "), F(400, 15), mainW - 118);
-      ops.push({ k: "text", t: lab, x: x0, y: y + 14, font: F(700, 12), col: PAL.mut });
-      pl.forEach((l, i) => ops.push({ k: "text", t: l, x: x0 + 118, y: y + 15 + i * 20, font: F(400, 15), col: cx ? PAL.mut : PAL.ink }));
-      y += pl.length * 20 + 3;
+    const rows = [];
+    const loc = [ev.location_name, ev.location_details].filter(Boolean).join(" · ");
+    if (loc) rows.push(["ЛОКАЦІЯ", loc, PAL.ink]);
+    [...by.keys()].sort((a, b) => order.indexOf(a) - order.indexOf(b)).forEach((gid) => rows.push([S.groupLabel(cats.find((k) => k.id === gid)).toUpperCase(), by.get(gid).join(", "), cx ? PAL.mut : PAL.ink]));
+    rows.forEach(([lab, text, col]) => {
+      if (narrow) {
+        c.font = F(700, 11); const lw = c.measureText(lab).width + 7;
+        const lines = wrapHang(c, text, F(400, 15), mainW - lw, mainW);
+        ops.push({ k: "text", t: lab, x: x0, y: y + 14, font: F(700, 11), col: PAL.mut });
+        lines.forEach((l, i) => ops.push({ k: "text", t: l, x: x0 + (i === 0 ? lw : 0), y: y + 15 + i * 19, font: F(400, 15), col }));
+        y += lines.length * 19 + 3;
+      } else {
+        const lw = lab === "ЛОКАЦІЯ" ? 74 : 118;
+        const pl = wrap(c, text, F(400, 15), mainW - lw);
+        ops.push({ k: "text", t: lab, x: x0, y: y + 14, font: F(700, 12), col: PAL.mut });
+        pl.forEach((l, i) => ops.push({ k: "text", t: l, x: x0 + lw, y: y + 15 + i * 20, font: F(400, 15), col }));
+        y += pl.length * 20 + (lab === "ЛОКАЦІЯ" ? 4 : 3);
+      }
     });
     if (!ev.assignments.length) { ops.push({ k: "text", t: "Склад не вказано", x: x0, y: y + 14, font: F(400, 14), col: PAL.mut }); y += 20; }
     if (ev.public_notes) {
@@ -899,7 +915,7 @@ body.cal-open { overflow: hidden; }
     const dates = (o.dates || [...ctx.byDay.keys()]).slice().sort();
     const cards = dates.map((iso) => {
       const evs = ctx.byDay.get(iso), idx = idxOf(iso);
-      const blocks = evs.map((ev) => eventBlock(scratch, ev, cats, colW));
+      const blocks = evs.map((ev) => eventBlock(scratch, ev, cats, colW, o.NC === 1));
       return { iso, idx, evs, blocks, h: 48 + blocks.reduce((s, b) => s + b.h, 0) };
     });
     const total = cards.reduce((s, k) => s + k.h + G, 0);
@@ -946,7 +962,7 @@ body.cal-open { overflow: hidden; }
         k.blocks.forEach((b, bi) => {
           if (bi > 0) { c.strokeStyle = PAL.line; c.lineWidth = 1; c.beginPath(); c.moveTo(x + 12, ey + 0.5); c.lineTo(x + colW - 12, ey + 0.5); c.stroke(); }
           const ev = k.evs[bi];
-          b.timeOps.forEach((o) => { c.font = o.font; c.fillStyle = o.col || PAL.ink; c.fillText(o.t, x + 16, ey + 12 + o.dy); });
+          b.timeOps.forEach((o) => { c.font = o.font; c.fillStyle = o.col || PAL.ink; c.fillText(o.t, x + (NC === 1 ? 12 : 16), ey + 12 + o.dy); });
           b.ops.forEach((o) => {
             if (o.k === "text") {
               c.font = o.font; c.fillStyle = o.col; c.fillText(o.t, x + o.x, ey + o.y);
@@ -1016,7 +1032,16 @@ body.cal-open { overflow: hidden; }
         }
       } catch (e) { body.innerHTML = '<p class="muted">Не вдалося створити зображення: ' + esc(e.message) + "</p>"; return; }
       if (!jobs.length) html += '<p class="muted">У цьому місяці подій немає.</p>';
+      if (mode === "phone" && jobs.length > 1) html = html.replace('<p class="muted cal-img-tip"', '<div class="cal-img-actions" style="margin-bottom:6px"><button type="button" class="btn btn-primary" id="img-all">Завантажити всі (' + jobs.length + ')</button></div><p class="muted cal-img-tip"');
       body.innerHTML = html;
+      const all = document.getElementById("img-all");
+      if (all) all.onclick = async () => {
+        for (let i = 0; i < urls.length; i++) {
+          const a = document.createElement("a"); a.href = urls[i][1]; a.download = jobs[i].name; document.body.appendChild(a); a.click(); a.remove();
+          await new Promise((r) => setTimeout(r, 500));
+        }
+        document.getElementById("img-tip").textContent = "Готово: завантажено " + urls.length + " зображень. Якщо браузер просить дозвіл на кілька файлів, погодьтеся.";
+      };
       body.querySelectorAll("[data-img-copy]").forEach((b) => b.onclick = async () => {
         const tip = document.getElementById("img-tip");
         try {
