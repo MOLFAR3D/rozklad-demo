@@ -869,7 +869,7 @@ body.cal-open { overflow: hidden; }
     font: "sans", headFont: "serif", width: 960, dayW: 66, timeW: 56, evW: 240, roleW: 150, castW: 408, cols: ["day", "time", "ev", "role", "cast"],
     sizeTitle: 30, sizeDate: 17, sizeEvent: 15, sizeSub: 12.5, sizeCast: 14, sizeRole: 12, sizeTime: 15, radius: 12, roleWeight: 800, roleUpper: true,
     stripe: true, showEmpty: true, showNotes: true, showStats: true, showEnd: true, showFooter: true, showStamp: true,
-    castCodes: ["actors"], nameDay: "Дата", nameTime: "Час", nameEv: "Подія · тип · локація", nameRole: "Команда", nameCast: "Склад",
+    castCodes: ["actors"], teamCodes: null, nameDay: "Дата", nameTime: "Час", nameEv: "Подія · тип · локація", nameRole: "Команда", nameCast: "Склад",
     label: "РОЗКЛАД РОБОТИ", footer: "Кольорова смужка — тип події. Скасовані події закреслено.",
   };
   const COLKEYS = ["day", "time", "ev", "role", "cast"], WKEY = { day: "dayW", time: "timeW", ev: "evW", role: "roleW", cast: "castW" };
@@ -897,6 +897,7 @@ body.cal-open { overflow: hidden; }
       else if (k === "cols") { if (Array.isArray(v) && v.length === 5 && COLKEYS.every((c) => v.includes(c))) o.cols = v.slice(); }
       else if (k === "font" || k === "headFont") { if (FONTS[v]) o[k] = v; }
       else if (/^(label|footer|name[A-Z]\w*)$/.test(k)) { if (typeof v === "string") o[k] = v.replace(/\s+/g, " ").trim().slice(0, k === "footer" ? 200 : k === "label" ? 60 : 40); }
+      else if (k === "teamCodes") { if (v === null) o.teamCodes = null; else if (Array.isArray(v)) o.teamCodes = v.filter((c, i) => typeof c === "string" && /^[a-z0-9_-]{1,32}$/i.test(c) && v.indexOf(c) === i).slice(0, 12); }
       else if (k === "castCodes") { if (Array.isArray(v)) o.castCodes = v.filter((c, i) => typeof c === "string" && /^[a-z0-9_-]{1,32}$/i.test(c) && v.indexOf(c) === i).slice(0, 12); }
       else if (typeof v === "string" && HEXRE.test(v)) o[k] = v.toUpperCase();
     }
@@ -978,7 +979,8 @@ body.cal-open { overflow: hidden; }
       cy += nl.length * cLh + 3;
     } else if (!groups.length) { ops.push({ t: "Склад не вказано", x: 0, y: cy + 13, font: F(400, Math.max(10, ST.sizeCast - 1)), col: ST.mut, col_: "cast" }); cy += 20; }
     else { ops.push({ t: "—", x: 0, y: cy + base, font: cf, col: ST.mut, col_: "cast" }); cy += cLh + 3; }
-    groups.filter((g) => !isCast(g)).forEach((gid) => {
+    const isTeam = (gid) => { if (isCast(gid)) return false; const k = cats.find((x) => x.id === gid); return ST.teamCodes === null || (!!k && ST.teamCodes.includes(k.code)); };
+    groups.filter(isTeam).forEach((gid) => {
       const nm = S.groupLabel(cats.find((k) => k.id === gid)), lab = ST.roleUpper ? (ABBR[nm] || nm).toUpperCase() : (ABBR[nm] || nm), lf = F(ST.roleWeight, ST.sizeRole);
       c.font = lf; const lw = Math.ceil(c.measureText(lab).width) + 7;
       const nl = wrapHang(c, by.get(gid).join(", "), cf, D.roleW - 16 - lw, D.roleW - 16);
@@ -1011,7 +1013,7 @@ body.cal-open { overflow: hidden; }
       if (!evs.length && !ST.showEmpty) continue;
       const rows = evs.map((ev) => layoutRow(scratch, ev, cats));
       const dayMin = Math.round(ST.sizeDate * 1.47 + 20) + (iso === today ? 16 : 0);
-      out.push({ iso, idx: idxOf(iso), rows, h: rows.length ? Math.max(dayMin, rows.reduce((t, r) => t + r.h, 0)) : Math.max(30, dayMin - 6) });
+      out.push({ iso, idx: idxOf(iso), rows, h: rows.length ? Math.max(dayMin, rows.reduce((t, r) => t + r.h, 0)) : dayMin });
     }
     return out;
   }
@@ -2624,7 +2626,7 @@ body.cal-open { overflow: hidden; }
       '<details open><summary>Кольори</summary>' + COLORS.map(colorRow).join("") + "</details>" +
       '<details><summary>Шрифти та розміри</summary>' + fontSel("font", "Основний шрифт") + fontSel("headFont", "Шрифт заголовків") + SIZES.map(([k, l]) => range(k, l, 0.5)).join("") + "</details>" +
       '<details><summary>Ролі</summary><div class="ied-row"><label for="ie-roleWeight">Жирність</label><select class="select" id="ie-roleWeight" data-k="roleWeight"><option value="400">Звичайна</option><option value="600">Напівжирна</option><option value="700">Жирна</option><option value="800">Дуже жирна</option><option value="900">Найжирніша</option></select></div>' + "</details>" +
-      '<details open><summary>Колонки</summary><p class="muted" style="margin:6px 0">Порядок: перетягніть назву колонки над переглядом або натисніть ↑ ↓. Ширина: перетягніть праву межу колонки, як в Excel, або введіть число (px).</p><div id="ie-cols"></div><div class="field" style="margin-top:10px"><span class="label">У колонку «<span data-nm="nameCast"></span>» потрапляють групи:</span><div id="ie-groups" class="muted">Завантаження…</div><span class="hint">Решта груп (звук, адміністратори тощо) показуються в колонці «<span data-nm="nameRole"></span>».</span></div>' + range("radius", "Заокруглення кутів") + "</details>" +
+      '<details open><summary>Колонки</summary><p class="muted" style="margin:6px 0">Порядок: перетягніть назву колонки над переглядом або натисніть ↑ ↓. Ширина: перетягніть праву межу колонки, як в Excel, або введіть число (px).</p><div id="ie-cols"></div><div class="field" style="margin-top:10px"><span class="label">У колонку «<span data-nm="nameCast"></span>» потрапляють групи:</span><div id="ie-groups" class="muted">Завантаження…</div><span class="hint">Група не може бути в обох колонках.</span></div><div class="field"><span class="label">У колонку «<span data-nm="nameRole"></span>» потрапляють групи:</span><div id="ie-team" class="muted"></div><div class="ied-actions"><button type="button" class="btn btn-sm" id="ie-team-auto">Усі групи, що не в «<span data-nm="nameCast"></span>»</button></div><span class="hint">Група, не обрана ніде, на зображенні не показується.</span></div>' + range("radius", "Заокруглення кутів") + "</details>" +
       '<details open><summary>Що показувати</summary>' + FLAGS.map(([k, l]) => '<label class="ied-check"><input type="checkbox" data-k="' + k + '"> ' + l + "</label>").join("") + "</details>" +
       '<details><summary>Тексти</summary><p class="muted" style="margin:6px 0">Назви колонок у шапці таблиці:</p>' + [["nameDay", "Дата"], ["nameTime", "Час"], ["nameEv", "Подія"], ["nameRole", "Команда (звук, адміністратори…)"], ["nameCast", "Склад (актори)"]].map(([k, l]) => '<div class="field"><label for="ie-' + k + '">' + l + '</label><input class="input" id="ie-' + k + '" data-k="' + k + '" maxlength="40"></div>').join("") + '<div class="field"><label for="ie-label">Підпис над назвою місяця (після назви театру)</label><input class="input" id="ie-label" data-k="label" maxlength="60"></div>' +
       '<div class="field"><label for="ie-footer">Підпис унизу</label><textarea class="input" id="ie-footer" data-k="footer" rows="3" maxlength="200"></textarea></div></details>' +
@@ -2650,17 +2652,27 @@ body.cal-open { overflow: hidden; }
       if (ref) cats = ref.categories;
       return { events: data.events, month: data.month, categories: cats, stats: data.stats, filters: [] };
     }
+    const teamSet = () => new Set(cur.teamCodes === null ? cats.filter((c) => !c.archived && !cur.castCodes.includes(c.code)).map((c) => c.code) : cur.teamCodes);
     function renderGroups() {
-      const box = $("#ie-groups"); if (!cats) return;
-      const sig = cats.map((c) => c.code).join() + "|" + cur.castCodes.join();
-      if (box.dataset.sig === sig) return; box.dataset.sig = sig;
-      box.innerHTML = cats.filter((c) => !c.archived).map((c) => '<label class="ied-check"><input type="checkbox" data-grp="' + esc(c.code) + '"' + (cur.castCodes.includes(c.code) ? " checked" : "") + "> " + esc(c.name) + "</label>").join("");
+      if (!cats) return;
+      const sig = cats.map((c) => c.code).join() + "|" + cur.castCodes.join() + "|" + (cur.teamCodes === null ? "auto" : cur.teamCodes.join());
+      const box = $("#ie-groups"); if (box.dataset.sig === sig) return; box.dataset.sig = sig;
+      const list = cats.filter((c) => !c.archived), tm = teamSet();
+      box.innerHTML = list.map((c) => '<label class="ied-check"><input type="checkbox" data-grp="' + esc(c.code) + '"' + (cur.castCodes.includes(c.code) ? " checked" : "") + "> " + esc(c.name) + "</label>").join("");
+      $("#ie-team").innerHTML = list.map((c) => '<label class="ied-check"><input type="checkbox" data-team="' + esc(c.code) + '"' + (tm.has(c.code) ? " checked" : "") + "> " + esc(c.name) + "</label>").join("");
+      $("#ie-team-auto").disabled = cur.teamCodes === null;
     }
     $("#ie-groups").addEventListener("change", (e) => {
       const i = e.target.closest("[data-grp]"); if (!i) return;
-      const set = new Set(cur.castCodes); i.checked ? set.add(i.dataset.grp) : set.delete(i.dataset.grp);
-      cur = Object.assign({}, cur, { castCodes: [...set] }); later();
+      const set = new Set(cur.castCodes), team = teamSet(); i.checked ? (set.add(i.dataset.grp), team.delete(i.dataset.grp)) : set.delete(i.dataset.grp);
+      cur = Object.assign({}, cur, { castCodes: [...set] }, cur.teamCodes === null ? {} : { teamCodes: [...team] }); later();
     });
+    $("#ie-team").addEventListener("change", (e) => {
+      const i = e.target.closest("[data-team]"); if (!i) return;
+      const team = teamSet(), set = new Set(cur.castCodes); i.checked ? (team.add(i.dataset.team), set.delete(i.dataset.team)) : team.delete(i.dataset.team);
+      cur = Object.assign({}, cur, { castCodes: [...set], teamCodes: [...team] }); later();
+    });
+    $("#ie-team-auto").onclick = () => { cur = Object.assign({}, cur, { teamCodes: null }); later(); };
     let dataCache = null, dataMonth = null;
     async function paint() {
       const my = ++seq, box = $("#ie-canvas");
