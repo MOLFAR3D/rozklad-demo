@@ -314,6 +314,12 @@ body.cal-open { overflow: hidden; }
 @media (min-width: 821px) { .cal-ov { align-items: center; } .cal-sheet { border-radius: 18px; max-height: 88dvh; } }
 @media print { .cal-tools, .cal-ov { display: none !important; } }
 
+.cal-img-modes { padding: 10px 16px 0; }
+.cal-img-item { margin-bottom: 18px; }
+.cal-img-item .cal-img-actions { align-items: center; margin-bottom: 6px; }
+.cal-img-item .cal-img-actions b { flex: 1 1 100%; font-size: 16px; }
+@media (min-width: 821px) { .cal-img-item .cal-img-actions b { flex: 1 1 auto; } }
+
 /* Administration-specific styles */
 .inline { display: inline; margin: 0; }
 .who { font-size: 14px; }
@@ -883,13 +889,14 @@ body.cal-open { overflow: hidden; }
   }
   function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 
-  async function buildImage() {
+  async function buildImage(o) {
+    o = o || { NC: 3, W: 2200, P: 40, scale: 2 };
     if (!ctx) return null;
     try { await Promise.all([document.fonts.load(F(700, 20, "d")), document.fonts.load(F(400, 15)), document.fonts.load(F(700, 13))]); } catch (e) { /* fall back to system fonts */ }
     const cats = ctx.opts.categories || [];
-    const NC = 3, W = 2200, P = 40, G = 24, colW = (W - 2 * P - (NC - 1) * G) / NC;
+    const NC = o.NC, W = o.W, P = o.P, G = o.NC === 1 ? 14 : 24, colW = (W - 2 * P - (NC - 1) * G) / NC;
     const scratch = document.createElement("canvas").getContext("2d");
-    const dates = [...ctx.byDay.keys()].sort();
+    const dates = (o.dates || [...ctx.byDay.keys()]).slice().sort();
     const cards = dates.map((iso) => {
       const evs = ctx.byDay.get(iso), idx = idxOf(iso);
       const blocks = evs.map((ev) => eventBlock(scratch, ev, cats, colW));
@@ -900,24 +907,30 @@ body.cal-open { overflow: hidden; }
     let acc = 0;
     cards.forEach((k) => { const ci = Math.min(NC - 1, Math.floor((acc + k.h / 2) / (total / NC))); cols[ci].push(k); acc += k.h + G; });
     const colH = cols.map((l) => l.reduce((s, k) => s + k.h + G, 0));
-    const headH = 150, footH = 60;
+    const narrow = NC === 1, headH = narrow ? (o.sub ? 92 : 80) : 150, footH = narrow ? 70 : 60;
     const H = headH + Math.max(60, ...colH) + footH;
-    const scale = Math.min(2, 15000 / H);
+    const scale = Math.min(o.scale, 15000 / H);
     const cv = document.createElement("canvas"); cv.width = Math.round(W * scale); cv.height = Math.round(H * scale);
     const c = cv.getContext("2d"); c.scale(scale, scale);
     c.fillStyle = PAL.bg; c.fillRect(0, 0, W, H);
     // header
     const brand = (document.querySelector(".brand b") || {}).textContent || "Театр";
     c.textBaseline = "alphabetic";
-    c.fillStyle = PAL.mut; c.font = F(700, 15); c.fillText(brand.toUpperCase() + " · РОЗКЛАД РОБОТИ", P, 52);
-    c.fillStyle = PAL.ink; c.font = F(700, 44, "d"); c.fillText(S.monthLabel(ctx.month), P, 102);
-    const st = (ctx.opts.stats) || null;
-    if (st) {
-      const parts = [["Вистави", st.performances], ["Репетиції", st.rehearsals], ["Технічні прогони", st.tech], ["Виїзди", st.outings], ["Інші", st.other], ["Усього подій", st.total]];
-      let sx = P; c.font = F(600, 15);
-      parts.forEach(([n, v]) => { const t = n + " " + v, w = c.measureText(t).width + 22; rr(c, sx, 118, w, 28, 14); c.fillStyle = n === "Усього подій" ? PAL.brown : PAL.soft; c.fill(); c.fillStyle = n === "Усього подій" ? "#fff" : PAL.ink; c.fillText(t, sx + 11, 137); sx += w + 8; });
+    if (narrow) {
+      c.fillStyle = PAL.mut; c.font = F(700, 12); c.fillText(brand.toUpperCase() + " · РОЗКЛАД РОБОТИ", P, 26);
+      c.fillStyle = PAL.ink; c.font = F(700, 28, "d"); c.fillText(S.monthLabel(ctx.month), P, 60);
+      if (o.sub) { c.fillStyle = PAL.brown; c.font = F(700, 16); c.fillText(o.sub, P, 82); }
+    } else {
+      c.fillStyle = PAL.mut; c.font = F(700, 15); c.fillText(brand.toUpperCase() + " · РОЗКЛАД РОБОТИ", P, 52);
+      c.fillStyle = PAL.ink; c.font = F(700, 44, "d"); c.fillText(S.monthLabel(ctx.month), P, 102);
+      const st = ctx.opts.stats || null;
+      if (st) {
+        const parts = [["Вистави", st.performances], ["Репетиції", st.rehearsals], ["Технічні прогони", st.tech], ["Виїзди", st.outings], ["Інші", st.other], ["Усього подій", st.total]];
+        let sx = P; c.font = F(600, 15);
+        parts.forEach(([n, v]) => { const t = n + " " + v, w = c.measureText(t).width + 22; rr(c, sx, 118, w, 28, 14); c.fillStyle = n === "Усього подій" ? PAL.brown : PAL.soft; c.fill(); c.fillStyle = n === "Усього подій" ? "#fff" : PAL.ink; c.fillText(t, sx + 11, 137); sx += w + 8; });
+      }
     }
-    if (!cards.length) { c.fillStyle = PAL.mut; c.font = F(400, 20); c.fillText("У цьому місяці подій немає.", P, headH + 40); }
+    if (!cards.length) { c.fillStyle = PAL.mut; c.font = F(400, 20); c.fillText("Подій немає.", P, headH + 40); }
     // cards
     cols.forEach((list, ci) => {
       let y = headH; const x = P + ci * (colW + G);
@@ -949,38 +962,72 @@ body.cal-open { overflow: hidden; }
         y += k.h + G;
       });
     });
-    c.fillStyle = PAL.mut; c.font = F(400, 14);
-    const now = new Date();
-    c.fillText("Скасовані події закреслено. Знімок станом на " + String(now.getDate()).padStart(2, "0") + "." + String(now.getMonth() + 1).padStart(2, "0") + "." + now.getFullYear() +
-      ", " + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0") + ". Розклад може змінюватися.", P, H - 24);
+    c.fillStyle = PAL.mut; c.font = F(400, 12);
+    const now = new Date(), pad = (n) => String(n).padStart(2, "0");
+    const foot = "Скасовані події закреслено. Знімок станом на " + pad(now.getDate()) + "." + pad(now.getMonth() + 1) + "." + now.getFullYear() + ", " + pad(now.getHours()) + ":" + pad(now.getMinutes()) + ". Розклад може змінюватися.";
+    wrap(c, foot, F(400, 12), W - 2 * P).forEach((l, i) => c.fillText(l, P, H - footH + 28 + i * 16));
     return cv;
   }
 
+  function weeksOf() {
+    const groups = new Map();
+    [...ctx.byDay.keys()].sort().forEach((iso) => {
+      const d = S.parseISO(iso); d.setDate(d.getDate() - idxOf(iso));
+      const k = d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(iso);
+    });
+    return [...groups.values()];
+  }
   async function showImage() {
+    const phone = window.innerWidth < 820;
     const ov = document.createElement("div");
     ov.id = "cal-img"; ov.className = "cal-ov"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-label", "Зображення місяця");
-    ov.innerHTML = '<div class="cal-back" data-img-close></div><div class="cal-sheet cal-sheet-wide"><div class="cal-sheet-head"><div class="cal-sheet-title"><h2>Розклад як зображення</h2><span id="img-sub">Готую зображення…</span></div>' +
-      '<button type="button" class="btn btn-icon" data-img-close aria-label="Закрити"><svg><use href="#i-x"/></svg></button></div><div class="cal-sheet-body cal-img-body"><p class="muted" id="img-wait">Малюю місяць…</p></div></div>';
+    ov.innerHTML = '<div class="cal-back" data-img-close></div><div class="cal-sheet cal-sheet-wide"><div class="cal-sheet-head"><div class="cal-sheet-title"><h2>Розклад як зображення</h2><span id="img-sub"></span></div>' +
+      '<button type="button" class="btn btn-icon" data-img-close aria-label="Закрити"><svg><use href="#i-x"/></svg></button></div>' +
+      '<div class="cal-img-modes chips" role="group"><button type="button" class="chip" data-img-mode="phone" aria-pressed="' + phone + '">Для телефона (по тижнях)</button>' +
+      '<button type="button" class="chip" data-img-mode="wide" aria-pressed="' + !phone + '">Весь місяць (широке)</button></div>' +
+      '<div class="cal-sheet-body cal-img-body"></div></div>';
     document.body.appendChild(ov); document.body.classList.add("cal-open");
-    let cv;
-    try { cv = await buildImage(); } catch (e) { ov.querySelector(".cal-img-body").innerHTML = '<p class="muted">Не вдалося створити зображення: ' + esc(e.message) + "</p>"; return; }
-    if (!document.getElementById("cal-img")) return;
-    const url = cv.toDataURL("image/png");
-    const name = "rozklad-" + ctx.month + ".png";
-    document.getElementById("img-sub").textContent = S.monthLabel(ctx.month) + " · " + cv.width + "×" + cv.height + " px";
-    ov.querySelector(".cal-img-body").innerHTML =
-      '<div class="cal-img-actions"><a class="btn btn-primary" id="img-dl" href="' + url + '" download="' + name + '">Завантажити PNG</a>' +
-      '<button type="button" class="btn" id="img-copy">Копіювати</button></div>' +
-      '<p class="muted cal-img-tip" id="img-tip">Якщо завантаження не спрацювало, натисніть на зображення правою кнопкою (на телефоні — утримуйте палець) і виберіть «Зберегти зображення».</p>' +
-      '<img class="cal-img" alt="Розклад: ' + esc(S.monthLabel(ctx.month)) + '" src="' + url + '">';
-    document.getElementById("img-copy").onclick = async () => {
-      const tip = document.getElementById("img-tip");
+    let seq = 0;
+    async function draw(mode) {
+      const my = ++seq, body = ov.querySelector(".cal-img-body");
+      ov.querySelectorAll("[data-img-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.imgMode === mode)));
+      body.innerHTML = '<p class="muted">Малюю…</p>';
+      document.getElementById("img-sub").textContent = S.monthLabel(ctx.month);
+      let jobs;
+      if (mode === "phone") {
+        const wk = weeksOf();
+        jobs = wk.map((dates, i) => ({ dates, name: "rozklad-" + ctx.month + "-tyzhden-" + (i + 1) + ".png",
+          label: S.longDate(dates[0]) + (dates.length > 1 ? " — " + S.longDate(dates[dates.length - 1]) : ""),
+          o: { NC: 1, W: 480, P: 12, scale: 3, dates, sub: S.longDate(dates[0]) + (dates.length > 1 ? " — " + S.longDate(dates[dates.length - 1]) : "") } }));
+      } else jobs = [{ name: "rozklad-" + ctx.month + ".png", label: S.monthLabel(ctx.month), o: { NC: 3, W: 2200, P: 40, scale: 2 } }];
+      let html = '<p class="muted cal-img-tip" id="img-tip">' + (mode === "phone"
+        ? "Кожен тиждень — окреме зображення, зручне для екрана телефона. Щоб зберегти: натисніть «Завантажити» або утримуйте палець на зображенні й виберіть «Зберегти»."
+        : "Велике зображення всього місяця для комп’ютера чи друку. Правою кнопкою миші можна зберегти його.") + "</p>";
+      const urls = [];
       try {
-        const blob = await new Promise((r) => cv.toBlob(r, "image/png"));
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        tip.textContent = "Скопійовано. Тепер можна вставити зображення в чат або документ.";
-      } catch (e) { tip.textContent = "Браузер не дозволив копіювання. Збережіть зображення правою кнопкою або утримуванням."; }
-    };
+        for (const j of jobs) {
+          const cv = await buildImage(j.o); if (my !== seq || !document.getElementById("cal-img")) return;
+          const url = cv.toDataURL("image/png"); urls.push([cv, url]);
+          html += '<div class="cal-img-item"><div class="cal-img-actions"><b>' + esc(j.label) + '</b><a class="btn btn-sm btn-primary" href="' + url + '" download="' + j.name + '">Завантажити</a>' +
+            '<button type="button" class="btn btn-sm" data-img-copy="' + (urls.length - 1) + '">Копіювати</button></div>' +
+            '<img class="cal-img" alt="Розклад: ' + esc(j.label) + '" src="' + url + '"></div>';
+        }
+      } catch (e) { body.innerHTML = '<p class="muted">Не вдалося створити зображення: ' + esc(e.message) + "</p>"; return; }
+      if (!jobs.length) html += '<p class="muted">У цьому місяці подій немає.</p>';
+      body.innerHTML = html;
+      body.querySelectorAll("[data-img-copy]").forEach((b) => b.onclick = async () => {
+        const tip = document.getElementById("img-tip");
+        try {
+          const blob = await new Promise((r) => urls[+b.dataset.imgCopy][0].toBlob(r, "image/png"));
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+          tip.textContent = "Скопійовано. Тепер можна вставити зображення в чат або документ.";
+        } catch (e) { tip.textContent = "Браузер не дозволив копіювання. Збережіть зображення утримуванням або правою кнопкою."; }
+      });
+    }
+    ov.addEventListener("click", (e) => { const m = e.target.closest("[data-img-mode]"); if (m) draw(m.dataset.imgMode); });
+    draw(phone ? "phone" : "wide");
   }
   function closeImage() { const o = document.getElementById("cal-img"); if (o) o.remove(); if (!document.getElementById("cal-day") || document.getElementById("cal-day").hidden) document.body.classList.remove("cal-open"); }
 
