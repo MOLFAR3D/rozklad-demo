@@ -1084,7 +1084,6 @@ body.cal-open { overflow: hidden; }
       d.rows.forEach((r, ri) => {
         const rh = ri === d.rows.length - 1 ? d.h - (ry - y) : r.h;
         if (ri > 0) hline(ry);
-        c.fillStyle = D.roleBg; c.fillRect(cx.role, ry, D.w.role, rh);
         if (ST.stripe) { c.fillStyle = r.ev.type_color; c.fillRect(cx.time + 1, ry + 6, 3.5, rh - 12); }
         r.time.forEach((o) => { c.font = o.font; c.fillStyle = o.col; c.fillText(o.t, cx.time + 10, ry + o.dy); });
         r.ops.forEach((o) => {
